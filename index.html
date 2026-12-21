@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Local Bill Audit — Zero-Upload Bank CSV Subscription & Price-Creep Scanner</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 24px 16px; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+    .drop { border: 2px dashed #94a3b8; border-radius: 12px; padding: 24px; text-align: center; cursor: pointer; background: #f1f5f9; }
+    .drop:hover { border-color: #0e7c4a; background: #ecfdf5; }
+    .btn { display: inline-block; padding: 10px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-weight: 700; font-size: 13.5px; }
+    .btn-primary { background: #0e7c4a; color: #fff; border-color: #0e7c4a; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 14px 0; }
+    .stat { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+    .stat b { display: block; font-size: 22px; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #e2e8f0; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .pill-hike { background: #fee2e2; color: #b91c1c; }
+    .pill-trial { background: #fef3c7; color: #b45309; }
+    .pill-ok { background: #dcfce7; color: #166534; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>Local Bill Audit (100% Client-Side · 0 Bytes Uploaded)</h1>
+    <p>Drop one or more exported bank/card CSV/TSV statements below. Everything executes locally via ES modules with zero network requests.</p>
+    <div class="card">
+      <label class="drop" id="drop">
+        <strong>Drop CSV / TSV files here or click to select</strong><br />
+        <small>Supports Chase, Amex, Capital One, BofA, Monzo, Revolut &amp; European semicolon exports</small>
+        <input type="file" id="files" accept=".csv,.tsv,.txt" multiple hidden />
+      </label>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="load-sample">Load 3-Month Sample CSV</button>
+        <button type="button" class="btn" id="exp-md" hidden>Copy Markdown</button>
+        <button type="button" class="btn" id="exp-csv" hidden>Download CSV</button>
+        <button type="button" class="btn" id="exp-ics" hidden>Download .ics Reminders</button>
+      </div>
+    </div>
+    <div id="out" hidden class="card"></div>
+  </main>
+  <script type="module">
+    import { analyzeAudit, buildCleanCsvReport, buildIcsCalendar, buildMarkdownReport } from './src/auditEngine.js';
+    let lastAudit = null;
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+
+    function render(audit) {
+      lastAudit = audit;
+      ['exp-md', 'exp-csv', 'exp-ics', 'out'].forEach(id => { $(id).hidden = false; });
+      const rows = audit.findings.map(f => {
+        const badge = f.isPriceHike
+          ? `<span class="pill pill-hike">Hike +${f.hikeDelta.toFixed(2)} (was ${f.firstAmt.toFixed(2)})</span>`
+          : f.isTrialJump
+            ? `<span class="pill pill-trial">Trial Jump (${f.firstAmt.toFixed(2)} → ${f.latestAmt.toFixed(2)})</span>`
+            : `<span class="pill pill-ok">Steady</span>`;
+        return `<tr><td><strong>${esc(f.name)}</strong><br><small>${f.charges} charges · ${esc(f.cadence)}</small></td><td>${esc(audit.currency)} ${f.latestAmt.toFixed(2)}</td><td>${badge}</td><td>${esc(audit.currency)} ${Math.round(f.annualEq)}/yr</td><td><a href="${esc(f.url)}" target="_blank" rel="noopener">Guide ↗</a></td></tr>`;
+      }).join('');
+      $('out').innerHTML = `
+        <div class="grid">
+          <div class="stat">Transactions Scanned<b>${audit.txnCount}</b></div>
+          <div class="stat">Recurring Found<b>${audit.findings.length}</b></div>
+          <div class="stat">Est. Annual Drain<b>${esc(audit.currency)} ${audit.totalAnnual}</b></div>
+          <div class="stat">Price Hikes Spotted<b>${audit.hikeCount} (+${esc(audit.currency)} ${audit.hikeAnnual}/yr)</b></div>
+        </div>
+        ${audit.overlaps.length ? `<p><strong>Duplicate category alert:</strong> ${audit.overlaps.map(o => `${esc(o.group)} (${o.names.map(esc).join(' + ')})`).join('; ')}</p>` : ''}
+        <table><thead><tr><th>Merchant</th><th>Latest</th><th>Trend</th><th>Est./Yr</th><th>Action</th></tr></thead><tbody>${rows || '<tr><td colspan="5">No recurring charges detected.</td></tr>'}</tbody></table>`;
+    }
+
+    async function handleFiles(fileList) {
+      const files = await Promise.all([...fileList].map(async f => ({ name: f.name, text: await f.text() })));
+      render(analyzeAudit(files));
+    }
+
+    $('files').addEventListener('change', e => handleFiles(e.target.files));
+    $('load-sample').addEventListener('click', async () => {
+      const res = await fetch('./samples/sample-3mo-mixed.csv');
+      render(analyzeAudit([{ name: 'sample-3mo-mixed.csv', text: await res.text() }]));
+    });
+    $('exp-md').addEventListener('click', () => lastAudit && navigator.clipboard.writeText(buildMarkdownReport(lastAudit)));
+    $('exp-csv').addEventListener('click', () => {
+      if (!lastAudit) return;
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([buildCleanCsvReport(lastAudit)], { type: 'text/csv' })), download: 'local-bill-audit.csv' });
+      a.click();
+    });
+    $('exp-ics').addEventListener('click', () => {
+      if (!lastAudit) return;
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([buildIcsCalendar(lastAudit)], { type: 'text/calendar' })), download: 'bill-reminders.ics' });
+      a.click();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "local-bill-audit",
+  "version": "1.0.0",
+  "description": "Zero-upload, client-side bank statement CSV/TSV subscription & silent price-hike (price creep) detector.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
