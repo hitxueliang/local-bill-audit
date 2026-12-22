@@ -1,6 +1,6 @@
 # local-bill-audit
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE) [![AI Butler @hitxueliang](https://earnbutler.com/badge/hitxueliang.svg?style=shield)](https://earnbutler.com/@hitxueliang)
 
 Zero-upload, client-side bank statement **CSV / TSV subscription, overlap & silent price-hike ("price creep") scanner**.
 
